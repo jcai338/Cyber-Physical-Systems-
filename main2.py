@@ -17,6 +17,33 @@ def format_probs(probabilities):
     return ", ".join(f"{move}: {p:.0%}" for move, p in probabilities.items())
 
 
+def draw_overlay_lines(frame, lines, x=12, y_start=28, line_height=28, scale=0.6):
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    pad_x, pad_y = 6, 4
+
+    # Draw a dark semi-transparent panel behind the text block so letters stay legible
+    # regardless of background or hand landmarks behind them.
+    if lines:
+        max_w = 0
+        for text, _ in lines:
+            (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
+            if tw > max_w:
+                max_w = tw
+        box_left = max(0, x - pad_x)
+        box_top = max(0, y_start - int(round(20 * scale)) - pad_y)
+        box_right = min(frame.shape[1], x + max_w + pad_x)
+        box_bottom = min(frame.shape[0], y_start + (len(lines) - 1) * line_height + pad_y + 4)
+
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (box_left, box_top), (box_right, box_bottom), (15, 15, 15), -1)
+        cv2.addWeighted(overlay, 0.65, frame, 0.35, 0, frame)
+
+    for i, (line, color) in enumerate(lines):
+        y = y_start + i * line_height
+        cv2.putText(frame, line, (x, y), font, scale, (0, 0, 0), 2, cv2.LINE_AA)
+        cv2.putText(frame, line, (x, y), font, scale, color, 1, cv2.LINE_AA)
+
+
 class HumanMatch:
     def __init__(self):
         self.reset()
@@ -81,23 +108,27 @@ def main():
             annotated_frame, detections = detector.detect_hands(frame)
             top_team, bottom_team = detector.assign_teams(annotated_frame, detections)
             bottom, top = valid_hands(bottom_team), valid_hands(top_team)
-            color = {"player": (0,255,0), "opponent": (0,100,255), "tie": (0,255,255)}.get(match.outcome, (255,255,255))
-            lines = [(f"Top: {', '.join(top)}", (0,255,0)), (match.message, color),
-                     (f"Bottom: {', '.join(bottom)}", (0,255,0))]
+            color = {"player": (0, 255, 0), "opponent": (0, 100, 255), "tie": (0, 255, 255)}.get(match.outcome, (255, 255, 255))
+            lines = [
+                (f"Top: {', '.join(top)}", (0, 255, 0)),
+                (match.message, color),
+                (f"Bottom: {', '.join(bottom)}", (0, 255, 0)),
+            ]
             if match.bottom_pair is not None:
-                lines.append((f"Locked: bottom {', '.join(match.bottom_pair)} / top {', '.join(match.top_pair)}", (255,255,255)))
+                lines.append((f"Locked: bottom {', '.join(match.bottom_pair)} / top {', '.join(match.top_pair)}", (255, 255, 255)))
             if show_advice and match.stage == "reveal":
-                lines.append((f"BOTTOM: show {' + '.join(match.recommended_pair)}", (255,255,0)))
+                lines.append((f"BOTTOM: show {' + '.join(match.recommended_pair)}", (255, 255, 0)))
             if match.bottom_advice and (show_advice or match.stage == "result"):
                 advice = match.bottom_advice
-                lines.append((f"BOTTOM: keep {match.recommended_move.upper()}", (255,255,0)))
-                lines.append((f"Bottom strategy: {format_probs(advice)}", (255,255,255)))
+                lines.append((f"BOTTOM: keep {match.recommended_move.upper()}", (255, 255, 0)))
+                lines.append((f"Bottom strategy: {format_probs(advice)}", (255, 255, 255)))
             if match.stage == "result":
-                lines.append(("SPACE: next round" if match.outcome == "tie" and UNTIL_WINNER else "R: new match", (255,255,255)))
-            for i, (line, c) in enumerate(lines):
-                cv2.putText(annotated_frame, line, (10, 25 + i*25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,0,0), 3)
-                cv2.putText(annotated_frame, line, (10, 25 + i*25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, c, 1)
-            cv2.imshow(window_name, annotated_frame)
+                lines.append(("SPACE: next round" if match.outcome == "tie" and UNTIL_WINNER else "R: new match", (255, 255, 255)))
+
+            frame_out = annotated_frame.copy()
+            draw_overlay_lines(frame_out, lines)
+            cv2.imshow(window_name, frame_out)
+
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
