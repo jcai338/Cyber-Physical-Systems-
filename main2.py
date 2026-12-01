@@ -1,65 +1,117 @@
 import cv2
 from camera import CameraStream
 from media_pipe_hands import HandShapeDetector
-from game_logic import determine_winner
+from nash_equilibrium import determine_winner, recommend_pair, recommend_move
 
-cam = CameraStream(camera_index=0)
-detector = HandShapeDetector(model_path="hand_landmarker.task", num_hands=4)
-window_name = "RPS-1 MediaPipe"
+UNTIL_WINNER = True
+SHOW_ADVICE = True  # Bottom-player advice only; A toggles overlay.
+VALID = {"rock", "paper", "scissors"}
 
-try:
-    cam.start()
-    print("RPS-1 Running. Press 'q' to exit.")
 
-    while True:
-        success, frame = cam.get_frame(mirror=True)
-        if not success or frame is None:
-            if cv2.waitKey(30) & 0xFF == ord("q"):
+def valid_hands(team):
+    return [str(hand.get("gesture", "")).strip().casefold() for hand in team
+            if str(hand.get("gesture", "")).strip().casefold() in VALID]
+
+
+def format_probs(probabilities):
+    return ", ".join(f"{move}: {p:.0%}" for move, p in probabilities.items())
+
+
+class HumanMatch:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.stage = "reveal"
+        self.bottom_pair = self.top_pair = None
+        self.bottom_advice = None
+        self.recommended_move = None
+        self.outcome = None
+        self.recommended_pair = recommend_pair(UNTIL_WINNER)
+        self.message = "Show 2 hands each; SPACE to lock."
+
+    def confirm(self, bottom, top, bottom_count, top_count):
+        if self.stage == "result":
+            if self.outcome == "tie" and UNTIL_WINNER:
+                self.reset()
+            return
+        if self.stage == "reveal":
+            if not (len(bottom) == len(top) == bottom_count == top_count == 2):
+                self.message = "Need exactly 2 valid hands per player."
+                return
+            self.bottom_pair, self.top_pair = tuple(bottom), tuple(top)
+            self.recommended_move, self.bottom_advice = recommend_move(
+                self.bottom_pair, self.top_pair, UNTIL_WINNER
+            )
+            print(f"Bottom recommendation: keep {self.recommended_move}")
+            print(f"Bottom strategy: {format_probs(self.bottom_advice)}")
+            self.stage = "eliminate"
+            self.message = "Remove one hand each; SPACE to lock."
+            return
+        if not (len(bottom) == len(top) == bottom_count == top_count == 1):
+            self.message = "Need exactly 1 valid hand per player."
+            return
+        if bottom[0] not in self.bottom_pair or top[0] not in self.top_pair:
+            self.message = "Keep an original gesture; do not change it."
+            return
+        self.outcome = determine_winner(bottom[0], top[0])
+        self.stage = "result"
+        label = {"player": "BOTTOM PLAYER WINS", "opponent": "TOP PLAYER WINS", "tie": "TIE"}[self.outcome]
+        self.message = f"{label}! ({bottom[0]} vs {top[0]})"
+        print(self.message)
+        advice = self.bottom_advice
+        print(f"Bottom strategy: {format_probs(advice)}")
+
+
+def main():
+    cam = CameraStream(camera_index=0)
+    detector = HandShapeDetector(model_path="hand_landmarker.task", num_hands=4)
+    match = HumanMatch()
+    show_advice = SHOW_ADVICE
+    window_name = "RPS-1: Human vs Human"
+    try:
+        cam.start()
+        print("SPACE confirms hands; A toggles advice; R resets; Q exits.")
+        while True:
+            success, frame = cam.get_frame(mirror=True)
+            if not success or frame is None:
+                if cv2.waitKey(30) & 0xFF == ord("q"):
+                    break
+                continue
+            annotated_frame, detections = detector.detect_hands(frame)
+            top_team, bottom_team = detector.assign_teams(annotated_frame, detections)
+            bottom, top = valid_hands(bottom_team), valid_hands(top_team)
+            color = {"player": (0,255,0), "opponent": (0,100,255), "tie": (0,255,255)}.get(match.outcome, (255,255,255))
+            lines = [(f"Top: {', '.join(top)}", (0,255,0)), (match.message, color),
+                     (f"Bottom: {', '.join(bottom)}", (0,255,0))]
+            if match.bottom_pair is not None:
+                lines.append((f"Locked: bottom {', '.join(match.bottom_pair)} / top {', '.join(match.top_pair)}", (255,255,255)))
+            if show_advice and match.stage == "reveal":
+                lines.append((f"BOTTOM: show {' + '.join(match.recommended_pair)}", (255,255,0)))
+            if match.bottom_advice and (show_advice or match.stage == "result"):
+                advice = match.bottom_advice
+                lines.append((f"BOTTOM: keep {match.recommended_move.upper()}", (255,255,0)))
+                lines.append((f"Bottom strategy: {format_probs(advice)}", (255,255,255)))
+            if match.stage == "result":
+                lines.append(("SPACE: next round" if match.outcome == "tie" and UNTIL_WINNER else "R: new match", (255,255,255)))
+            for i, (line, c) in enumerate(lines):
+                cv2.putText(annotated_frame, line, (10, 25 + i*25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0,0,0), 3)
+                cv2.putText(annotated_frame, line, (10, 25 + i*25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, c, 1)
+            cv2.imshow(window_name, annotated_frame)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord("q"):
                 break
-            continue
+            if key == ord("r"):
+                match.reset()
+            elif key == ord("a"):
+                show_advice = not show_advice
+            elif key == 32:
+                match.confirm(bottom, top, len(bottom_team), len(top_team))
+    finally:
+        detector.close()
+        cam.release()
+        cv2.destroyAllWindows()
 
-        annotated_frame, detections = detector.detect_hands(frame)
-        top_team, bottom_team = detector.assign_teams(annotated_frame, detections)
 
-        # Filter out "Unknown" gestures before evaluating a winner
-        valid_opponent = [
-            hand["gesture"] for hand in top_team
-            if hand["gesture"] != "Unknown"
-        ]
-        valid_player = [
-            hand["gesture"] for hand in bottom_team
-            if hand["gesture"] != "Unknown"
-        ]
-
-        if len(valid_player) == 1 and len(valid_opponent) == 1:
-            player_move = valid_player[0]
-            opponent_move = valid_opponent[0]
-            outcome = determine_winner(player_move, opponent_move)
-
-            if outcome == "player":
-                result_text = f"YOU WIN! ({player_move} beats {opponent_move})"
-                result_color = (0, 255, 0)
-            elif outcome == "opponent":
-                result_text = f"OPPONENT WINS! ({opponent_move} beats {player_move})"
-                result_color = (0, 0, 255)
-            else:
-                result_text = f"TIE! ({player_move} vs {opponent_move})"
-                result_color = (0, 255, 255)
-        else:
-            result_text = "Waiting for 1 valid hand each..."
-            result_color = (200, 200, 200)
-
-        h, _, _ = annotated_frame.shape
-        cv2.putText(annotated_frame, f"Opponent: {top_team}", (20, 40),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-        cv2.putText(annotated_frame, result_text, (20, 80),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, result_color, 2)
-        cv2.putText(annotated_frame, f"You: {bottom_team}", (20, h - 20),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-
-        cv2.imshow(window_name, annotated_frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-finally:
-    detector.close()
-    cam.release()
+if __name__ == "__main__":
+    main()
