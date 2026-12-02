@@ -46,7 +46,6 @@ def draw_overlay_lines(frame, lines, x=12, y_start=28, line_height=28, scale=0.6
 
     for i, (line, color) in enumerate(lines):
         y = y_start + i * line_height
-        cv2.putText(frame, line, (x, y), font, scale, (0, 0, 0), 2, cv2.LINE_AA)
         cv2.putText(frame, line, (x, y), font, scale, color, 1, cv2.LINE_AA)
 
 
