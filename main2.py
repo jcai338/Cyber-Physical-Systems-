@@ -1,4 +1,6 @@
 import cv2
+from collections.abc import Iterable, Mapping
+from typing import Any, Literal
 from camera import CameraStream
 from media_pipe_hands import HandShapeDetector
 from nash_equilibrium import determine_winner, recommend_pair, recommend_move
@@ -8,12 +10,16 @@ SHOW_ADVICE = True  # Bottom-player advice only; A toggles overlay.
 VALID = {"rock", "paper", "scissors"}
 
 
-def valid_hands(team):
-    return [str(hand.get("gesture", "")).strip().casefold() for hand in team
-            if str(hand.get("gesture", "")).strip().casefold() in VALID]
+def valid_hands(team: Iterable[Mapping[str, Any]]) -> list[str]:
+    hands = []
+    for hand in team:
+        gesture = str(hand.get("gesture", "")).strip().casefold()
+        if gesture in VALID:
+            hands.append(gesture)
+    return hands
 
 
-def format_probs(probabilities):
+def format_probs(probabilities: Mapping[str, float]) -> str:
     return ", ".join(f"{move}: {p:.0%}" for move, p in probabilities.items())
 
 
@@ -46,6 +52,14 @@ def draw_overlay_lines(frame, lines, x=12, y_start=28, line_height=28, scale=0.6
 
 class HumanMatch:
     def __init__(self):
+        self.stage: Literal["reveal", "eliminate", "result"] = "reveal"
+        self.bottom_pair: tuple[str, ...] | None = None
+        self.top_pair: tuple[str, ...] | None = None
+        self.bottom_advice: dict[str, float] | None = None
+        self.recommended_move: str | None = None
+        self.outcome: Literal["player", "opponent", "tie"] | None = None
+        self.recommended_pair: tuple[str, ...] = ()
+        self.message = ""
         self.reset()
 
     def reset(self):
@@ -54,7 +68,7 @@ class HumanMatch:
         self.bottom_advice = None
         self.recommended_move = None
         self.outcome = None
-        self.recommended_pair = recommend_pair(UNTIL_WINNER)
+        self.recommended_pair = tuple(str(move) for move in recommend_pair(UNTIL_WINNER))
         self.message = "Show 2 hands each; SPACE to lock."
 
     def confirm(self, bottom, top, bottom_count, top_count):
@@ -71,14 +85,17 @@ class HumanMatch:
                 self.bottom_pair, self.top_pair, UNTIL_WINNER
             )
             print(f"Bottom recommendation: keep {self.recommended_move}")
-            print(f"Bottom strategy: {format_probs(self.bottom_advice)}")
+            if self.bottom_advice is not None:
+                print(f"Bottom strategy: {format_probs(self.bottom_advice)}")
             self.stage = "eliminate"
             self.message = "Remove one hand each; SPACE to lock."
             return
         if not (len(bottom) == len(top) == bottom_count == top_count == 1):
             self.message = "Need exactly 1 valid hand per player."
             return
-        if bottom[0] not in self.bottom_pair or top[0] not in self.top_pair:
+        if (self.bottom_pair is None or self.top_pair is None
+                or bottom[0] not in self.bottom_pair
+                or top[0] not in self.top_pair):
             self.message = "Keep an original gesture; do not change it."
             return
         self.outcome = determine_winner(bottom[0], top[0])
@@ -87,7 +104,8 @@ class HumanMatch:
         self.message = f"{label}! ({bottom[0]} vs {top[0]})"
         print(self.message)
         advice = self.bottom_advice
-        print(f"Bottom strategy: {format_probs(advice)}")
+        if advice is not None:
+            print(f"Bottom strategy: {format_probs(advice)}")
 
 
 def main():
@@ -108,19 +126,25 @@ def main():
             annotated_frame, detections = detector.detect_hands(frame)
             top_team, bottom_team = detector.assign_teams(annotated_frame, detections)
             bottom, top = valid_hands(bottom_team), valid_hands(top_team)
-            color = {"player": (0, 255, 0), "opponent": (0, 100, 255), "tie": (0, 255, 255)}.get(match.outcome, (255, 255, 255))
+            outcome_colors = {
+                "player": (0, 255, 0),
+                "opponent": (0, 100, 255),
+                "tie": (0, 255, 255),
+            }
+            color = outcome_colors.get(match.outcome, (255, 255, 255)) if match.outcome is not None else (255, 255, 255)
             lines = [
                 (f"Top: {', '.join(top)}", (0, 255, 0)),
                 (match.message, color),
                 (f"Bottom: {', '.join(bottom)}", (0, 255, 0)),
             ]
-            if match.bottom_pair is not None:
+            if match.bottom_pair is not None and match.top_pair is not None:
                 lines.append((f"Locked: bottom {', '.join(match.bottom_pair)} / top {', '.join(match.top_pair)}", (255, 255, 255)))
             if show_advice and match.stage == "reveal":
                 lines.append((f"BOTTOM: show {' + '.join(match.recommended_pair)}", (255, 255, 0)))
             if match.bottom_advice and (show_advice or match.stage == "result"):
                 advice = match.bottom_advice
-                lines.append((f"BOTTOM: keep {match.recommended_move.upper()}", (255, 255, 0)))
+                recommended_move = match.recommended_move.upper() if match.recommended_move is not None else "UNKNOWN"
+                lines.append((f"BOTTOM: keep {recommended_move}", (255, 255, 0)))
                 lines.append((f"Bottom strategy: {format_probs(advice)}", (255, 255, 255)))
             if match.stage == "result":
                 lines.append(("SPACE: next round" if match.outcome == "tie" and UNTIL_WINNER else "R: new match", (255, 255, 255)))
