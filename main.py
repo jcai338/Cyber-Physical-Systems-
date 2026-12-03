@@ -1,7 +1,6 @@
 import cv2
 from camera import CameraStream
 from cv_processor import HandShapeDetector
-from game_logic import determine_winner
 
 def main():
     # 1. Initialize the webcam stream
@@ -39,18 +38,10 @@ def main():
                 moves = (left_move, right_move)
 
                 if moves != last_moves:
-                    winner = determine_winner(left_move, right_move)
-                    if winner == "tie":
-                        print(
-                            f"Tie! Left: {left_move.title()}, "
-                            f"Right: {right_move.title()}."
-                        )
-                    else:
-                        winning_side = "Left" if winner == "player" else "Right"
-                        print(
-                            f"{winning_side} wins! Left: {left_move.title()}, "
-                            f"Right: {right_move.title()}."
-                        )
+                    print(
+                        f"Detected moves - Left: {left_move.title()}, "
+                        f"Right: {right_move.title()}."
+                    )
                     last_moves = moves
             else:
                 last_moves = None
