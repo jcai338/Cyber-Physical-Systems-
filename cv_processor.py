@@ -1,5 +1,6 @@
+import numpy as np
 from ultralytics import YOLO
-from ultralytics.engine.results import Results
+from ultralytics.engine.results import Boxes, Results
 
 class HandShapeDetector:
     """
@@ -14,7 +15,9 @@ class HandShapeDetector:
         print(f"Loading YOLO model from {model_path}...")
         self.model = YOLO(model_path)
 
-    def detect_hands(self, frame):
+    def detect_hands(
+        self, frame: np.ndarray
+    ) -> tuple[np.ndarray, Boxes | None]:
         """
         Processes a video frame through the YOLO model.
         
