@@ -1,4 +1,7 @@
-opencv-python>=4.8.0
-mediapipe>=0.10.14  # MediaPipe Tasks HandLandmarker API
-numpy>=1.24.0
+# MediaPipe's Tasks API and the project's YOLO-based alternative.
+mediapipe>=0.10.14
 ultralytics>=8.0.0
+
+# OpenCV contrib provides cv2 and aligns with MediaPipe's OpenCV dependency.
+opencv-contrib-python>=4.8.0
+numpy>=1.24.0
