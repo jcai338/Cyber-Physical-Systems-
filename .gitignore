@@ -11,3 +11,6 @@ ENV/
 # IDE settings
 .vscode/
 .idea/
+
+# HaGRID sample download used only to rebuild test_images/hagrid
+hagrid-sample-30k-384p.zip
