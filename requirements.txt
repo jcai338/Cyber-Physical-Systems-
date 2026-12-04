@@ -5,3 +5,7 @@ ultralytics>=8.0.0
 # OpenCV contrib provides cv2 and aligns with MediaPipe's OpenCV dependency.
 opencv-contrib-python>=4.8.0
 numpy>=1.24.0
+
+# Strategy evaluation and results plots.
+scipy>=1.10
+matplotlib>=3.7
