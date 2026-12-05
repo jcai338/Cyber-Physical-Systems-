@@ -11,3 +11,7 @@ ENV/
 # IDE settings
 .vscode/
 .idea/
+
+# HaGRID download and test images (not submitted; results are recorded in the notebook)
+hagrid-sample-30k-384p.zip
+test_images/hagrid/
